@@ -1,5 +1,13 @@
 # Cycles Protocol v0.1.25 — Client (Python) Audit
 
+## 2026-12-09 — Fallback events send an explicit overage policy (0.5.4)
+
+**Problem.** `_build_event_fallback_body` omitted `overage_policy`, relying on the spec default `ALLOW_IF_AVAILABLE` ("never rejects"). cycles-protocol runtime 0.1.25.19 removed that schema default: an omitted policy now inherits the deepest budget's `commit_overage_policy`, then the tenant's `default_commit_overage_policy`. cycles-server 0.1.25.64 implements it, so against an inherited `REJECT` with insufficient funds the fallback event returned `409 BUDGET_EXCEEDED` and spend that had already happened went unrecorded.
+
+**Fix.** New fallback bodies set `overage_policy: "ALLOW_IF_AVAILABLE"`, matching cycles-spring-ai-starter 0.4.1. Journaled bodies are not rewritten on replay, because the event reuses the commit's idempotency key and a changed payload could return `IDEMPOTENCY_MISMATCH` for an event that already applied.
+
+**Verification.** `TestBuildEventFallbackBody` asserts the policy; the decorator and managed-stream expired-commit tests assert it on the body handed to the retry engine. 630 tests pass, coverage 98.47% (gate 95%).
+
 ## 2026-11-22 — Dependabot dependency review
 
 PR #113 updated the Scorecard workflow to `ossf/scorecard-action` v2.6.0. The pinned commit `23f22cd` matches the upstream release tag. The change is confined to the workflow.
