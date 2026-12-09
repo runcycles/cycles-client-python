@@ -1258,7 +1258,8 @@ class TestBuildEventFallbackBody:
         assert body["metadata"]["run"] == "abc"
         assert body["metadata"]["recovered_reservation_id"] == "rsv_9"
         assert body["metadata"]["recovery_reason"] == "commit_after_reservation_expired"
-        assert "overage_policy" not in body  # server default ALLOW_IF_AVAILABLE never rejects
+        # Explicit: an omitted policy inherits a REJECT budget/tenant setting (spec 0.1.25.19)
+        assert body["overage_policy"] == "ALLOW_IF_AVAILABLE"
 
     def test_without_metrics_or_metadata(self) -> None:
         body = _build_event_fallback_body(
@@ -1445,6 +1446,7 @@ class TestAsyncLifecycleEventFallbackWiring:
         rid, event_body = engine.schedule_event.call_args.args
         assert rid == "rsv_test"
         assert event_body["metadata"]["recovery_reason"] == "commit_after_reservation_expired"
+        assert event_body["overage_policy"] == "ALLOW_IF_AVAILABLE"
 
     async def test_transient_commit_passes_event_fallback(self, tmp_path: Path) -> None:
         lifecycle, mock_client, engine = self._make(tmp_path)
@@ -1630,6 +1632,7 @@ class TestAsyncStreamingEventFallbackWiring:
         rid, event_body = engine.schedule_event.call_args.args
         assert rid == "rsv_test"
         assert event_body["metadata"]["recovery_reason"] == "commit_after_reservation_expired"
+        assert event_body["overage_policy"] == "ALLOW_IF_AVAILABLE"
 
     async def test_transient_commit_passes_event_fallback(self, tmp_path: Path) -> None:
         stream, mock_client, engine = await self._make_stream(tmp_path)

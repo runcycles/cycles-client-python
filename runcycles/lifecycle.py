@@ -190,9 +190,14 @@ def _build_event_fallback_body(
     returned the reserved budget to the pool at that point).
 
     Reuses the commit's idempotency key — the event idempotency namespace is
-    separate, so replays across process restarts stay exactly-once. Omits
-    overage_policy: the spec default ALLOW_IF_AVAILABLE never rejects, which
-    is the right bias when the spend has already happened.
+    separate, so replays across process restarts stay exactly-once.
+
+    Sends overage_policy=ALLOW_IF_AVAILABLE explicitly. Since runtime spec
+    0.1.25.19 an omitted policy inherits the budget's or tenant's
+    commit_overage_policy, so a REJECT setting with insufficient funds would
+    refuse spend that has already happened. Bodies already journaled by older
+    versions are replayed as stored: changing them could turn a same-key
+    replay of an applied event into IDEMPOTENCY_MISMATCH.
     """
     metadata = dict(commit_body.get("metadata") or {})
     metadata["recovered_reservation_id"] = reservation_id
@@ -202,6 +207,7 @@ def _build_event_fallback_body(
         "subject": subject,
         "action": action,
         "actual": commit_body["actual"],
+        "overage_policy": "ALLOW_IF_AVAILABLE",
         "metadata": metadata,
     }
     if "metrics" in commit_body:
