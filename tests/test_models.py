@@ -173,6 +173,43 @@ class TestErrorResponse:
         assert e.error_code == ErrorCode.BUDGET_EXCEEDED
         assert e.message == "Insufficient budget"
 
+    def test_parse_trace_id_and_evidence(self) -> None:
+        e = ErrorResponse.model_validate(
+            {
+                "error": "BUDGET_EXCEEDED",
+                "message": "Insufficient budget",
+                "request_id": "req-123",
+                "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "cycles_evidence": {
+                    "evidence_id": "a" * 64,
+                    "cycles_evidence_url": f"https://cycles.example.com/v1/evidence/{'a' * 64}",
+                },
+            }
+        )
+        assert e.trace_id == "4bf92f3577b34da6a3ce929d0e0e4736"
+        assert e.cycles_evidence is not None
+        assert e.cycles_evidence.evidence_id == "a" * 64
+
+    def test_field_added_by_a_newer_server_is_ignored(self) -> None:
+        e = ErrorResponse.model_validate(
+            {"error": "BUDGET_EXCEEDED", "message": "m", "request_id": "r", "added_later": {"x": 1}}
+        )
+        assert e.error_code == ErrorCode.BUDGET_EXCEEDED
+
+    def test_unreadable_correlation_data_is_dropped(self) -> None:
+        e = ErrorResponse.model_validate(
+            {
+                "error": "BUDGET_EXCEEDED",
+                "message": "m",
+                "request_id": "r",
+                "trace_id": "not-a-trace-id",
+                "cycles_evidence": {"evidence_id": "short"},
+            }
+        )
+        assert e.error_code == ErrorCode.BUDGET_EXCEEDED
+        assert e.trace_id is None
+        assert e.cycles_evidence is None
+
     def test_unknown_error(self) -> None:
         data = {"error": "SOME_FUTURE_ERROR", "message": "Something new", "request_id": "req-456"}
         e = ErrorResponse.model_validate(data)

@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.5] - 2026-12-31
+
+### Fixed
+
+- **Server errors that carry `trace_id` or `cycles_evidence` can be read again**
+  (#102). Since 0.5.1 the client rejected error bodies with these spec-defined
+  fields, and current servers send `trace_id` on every error:
+  - `CyclesResponse.get_error_response()` returned `None`.
+  - Exceptions such as `BudgetExceededError` had no `request_id` or `details`.
+  - A refused commit was logged as "unclassifiable" and sent again. If the
+    reservation expired in between, the client tried to record the refused spend
+    as an event instead.
+- `ErrorResponse` ignores fields it does not know, and leaves `trace_id` or
+  `cycles_evidence` empty when it cannot read them, instead of failing.
+- `ReservationSummary`, `ReservationDetail`, `ReleaseResponse` and
+  `DecisionResponse` accept every field in the current spec. Parsing a
+  reservation list failed when a row had `finalized_at_ms`, which current
+  servers send for committed and released reservations.
+- An error response whose JSON body is a string, number or array now gives the
+  usual protocol exception. It could raise `TypeError` instead, also from a
+  streaming reservation whose commit had failed.
+
+### Changed
+
+- `CyclesProtocolError.error_code` always holds the code as the server sent it.
+  A code this client does not know became `"UNKNOWN"` whenever the client could
+  read the error body, and `is_retryable()` then returned `True` even for a 4xx.
+- A redirect (3xx) response to a commit is always scheduled for a retry with the
+  same key, even if its body looks like a refusal.
+
+### Added
+
+- `trace_id` and `cycles_evidence` on `ErrorResponse`, `cycles_evidence` on
+  `ReleaseResponse` and `DecisionResponse`, `committed_metadata` and `evidence`
+  on `ReservationDetail` and `ReservationSummary`, and `committed`,
+  `finalized_at_ms` and `metadata` on `ReservationSummary`.
+- `ReservationEvidence`, the type of the `evidence` field.
+
 ## [0.5.4] - 2026-12-09
 
 ### Fixed

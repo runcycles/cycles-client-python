@@ -572,8 +572,8 @@ def _build_protocol_exception(prefix: str, response: CyclesResponse) -> CyclesPr
     details = None
 
     if error_resp:
-        ec = error_resp.error_code
-        error_code = ec.value if ec else None
+        # The code as sent: a code this client does not know keeps its name.
+        error_code = error_resp.error
         request_id = error_resp.request_id
         details = error_resp.details
         if error_resp.message:
@@ -826,7 +826,8 @@ class CyclesLifecycle:
                 self._retry_engine.schedule(reservation_id, commit_body, event_fallback_body)
             else:
                 error_code = None
-                error_resp = response.get_error_response()
+                # Only a 4xx can refuse a commit; anything else is retried.
+                error_resp = response.get_error_response() if response.is_client_error else None
                 if error_resp and error_resp.error_code:
                     error_code = error_resp.error_code.value
                 if response.status == 429 or error_code == "LIMIT_EXCEEDED":
@@ -1310,7 +1311,8 @@ class AsyncCyclesLifecycle:
                 self._retry_engine.schedule(reservation_id, commit_body, event_fallback_body)
             else:
                 error_code = None
-                error_resp = response.get_error_response()
+                # Only a 4xx can refuse a commit; anything else is retried.
+                error_resp = response.get_error_response() if response.is_client_error else None
                 if error_resp and error_resp.error_code:
                     error_code = error_resp.error_code.value
                 if response.status == 429 or error_code == "LIMIT_EXCEEDED":

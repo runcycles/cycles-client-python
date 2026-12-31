@@ -8,6 +8,9 @@ import pathlib
 import pytest
 import yaml
 from jsonschema import Draft202012Validator, ValidationError
+from pydantic import BaseModel
+
+from runcycles import models
 
 SPEC_PATH = pathlib.Path(__file__).parent / "fixtures" / "cycles-protocol-v0.yaml"
 
@@ -339,6 +342,73 @@ class TestErrorResponseContract:
 
 
 # ===========================================================================
+# Model coverage: the models reject unknown fields, so a spec field that a
+# model does not declare makes a valid server response unreadable.
+# ===========================================================================
+
+SPEC_MODELS = sorted(
+    name
+    for name, member in vars(models).items()
+    if isinstance(member, type)
+    and issubclass(member, BaseModel)
+    and member.__module__ == models.__name__
+    # A client-side view of ReservationCreateResponse, not a wire format.
+    and name != "DryRunResult"
+)
+
+SCHEMA_NAMES = {"CyclesMetrics": "StandardMetrics"}
+
+EVIDENCE_REF = {
+    "evidence_id": "a" * 64,
+    "cycles_evidence_url": f"https://cycles.example.com/v1/evidence/{'a' * 64}",
+}
+
+COMMITTED_ROW = {
+    "reservation_id": "rsv-001",
+    "status": "COMMITTED",
+    "subject": SAMPLE_SUBJECT,
+    "action": SAMPLE_ACTION,
+    "reserved": SAMPLE_AMOUNT,
+    "committed": SAMPLE_AMOUNT,
+    "created_at_ms": 1_700_000_000_000,
+    "expires_at_ms": 1_700_000_060_000,
+    "finalized_at_ms": 1_700_000_030_000,
+    "scope_path": "tenant:acme",
+    "affected_scopes": ["tenant:acme"],
+    "metadata": {"run": "r1"},
+    "committed_metadata": {"model": "gpt-4o"},
+    "evidence": {"reserve": EVIDENCE_REF, "commit": EVIDENCE_REF},
+}
+
+# Valid responses that use the optional fields the models once lacked.
+FULL_RESPONSES = {
+    "DecisionResponse": {"decision": "ALLOW", "cycles_evidence": EVIDENCE_REF},
+    "ErrorResponse": {
+        **ERROR_RESPONSE,
+        "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "cycles_evidence": EVIDENCE_REF,
+    },
+    "ReleaseResponse": {**RELEASE_RESPONSE, "cycles_evidence": EVIDENCE_REF},
+    "ReservationDetail": COMMITTED_ROW,
+    "ReservationListResponse": {"reservations": [COMMITTED_ROW], "has_more": False},
+}
+
+
+@pytest.mark.parametrize("name", SPEC_MODELS)
+def test_model_declares_exactly_the_spec_fields(spec: dict, name: str) -> None:
+    model = getattr(models, name)
+    declared = {field.alias or key for key, field in model.model_fields.items()}
+    assert declared == set(spec["components"]["schemas"][SCHEMA_NAMES.get(name, name)]["properties"])
+
+
+@pytest.mark.parametrize("name", FULL_RESPONSES)
+def test_model_reads_a_full_response_without_losing_anything(spec: dict, name: str) -> None:
+    body = FULL_RESPONSES[name]
+    _validate(body, name, spec)
+    assert getattr(models, name).model_validate(body).model_dump(mode="json", exclude_none=True) == body
+
+
+# ===========================================================================
 # Enum value tests
 # ===========================================================================
 
@@ -364,6 +434,8 @@ class TestEnumValues:
             "OVERDRAFT_LIMIT_EXCEEDED",
             "DEBT_OUTSTANDING",
             "MAX_EXTENSIONS_EXCEEDED",
+            "LIMIT_EXCEEDED",
+            "TENANT_CLOSED",
             "INTERNAL_ERROR",
         }
         actual = set(spec["components"]["schemas"]["ErrorCode"]["enum"])

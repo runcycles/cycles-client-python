@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidatorFunctionWrapHandler, field_validator
 
 
 class Unit(str, Enum):
@@ -99,6 +99,10 @@ class ErrorCode(str, Enum):
 # --- Core value objects ---
 
 _SNAKE_CASE_CONFIG = ConfigDict(populate_by_name=True, extra="forbid")
+
+# Error bodies stay readable when a newer server adds a field: failing to parse
+# one hides its error code, request ID and details from the caller.
+_ERROR_CONFIG = ConfigDict(populate_by_name=True, extra="ignore")
 
 
 class Amount(BaseModel):
@@ -207,6 +211,16 @@ class CyclesEvidenceRef(BaseModel):
         if not urlsplit(value).scheme:
             raise ValueError("cycles_evidence_url must be an absolute URI")
         return value
+
+
+class ReservationEvidence(BaseModel):
+    """Evidence references for the operations performed on a reservation."""
+
+    model_config = _SNAKE_CASE_CONFIG
+
+    reserve: CyclesEvidenceRef | None = None
+    commit: CyclesEvidenceRef | None = None
+    release: CyclesEvidenceRef | None = None
 
 
 # --- Request models ---
@@ -318,6 +332,7 @@ class ReleaseResponse(BaseModel):
     status: ReleaseStatus
     released: Amount
     balances: list[Balance] | None = None
+    cycles_evidence: CyclesEvidenceRef | None = None
 
 
 class ReservationExtendResponse(BaseModel):
@@ -337,6 +352,7 @@ class DecisionResponse(BaseModel):
     reason_code: str | None = None
     retry_after_ms: int | None = None
     affected_scopes: list[str] | None = None
+    cycles_evidence: CyclesEvidenceRef | None = None
 
     def is_allowed(self) -> bool:
         return self.decision in (Decision.ALLOW, Decision.ALLOW_WITH_CAPS)
@@ -377,12 +393,23 @@ class DryRunResult(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    model_config = _SNAKE_CASE_CONFIG
+    model_config = _ERROR_CONFIG
 
     error: str = Field(..., description="Error code string")
     message: str
     request_id: str
+    trace_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")] | None = None
     details: dict[str, Any] | None = None
+    cycles_evidence: CyclesEvidenceRef | None = None
+
+    @field_validator("trace_id", "cycles_evidence", mode="wrap")
+    @classmethod
+    def drop_if_unreadable(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+        """Correlation data must never make the error itself unreadable."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
 
     @property
     def error_code(self) -> ErrorCode | None:
@@ -405,6 +432,8 @@ class ReservationDetail(BaseModel):
     committed: Amount | None = None
     finalized_at_ms: int | None = None
     metadata: dict[str, Any] | None = None
+    committed_metadata: dict[str, Any] | None = None
+    evidence: ReservationEvidence | None = None
 
     def is_active(self) -> bool:
         return self.status == ReservationStatus.ACTIVE
@@ -432,6 +461,12 @@ class ReservationSummary(BaseModel):
     scope_path: str
     affected_scopes: list[str]
     idempotency_key: str | None = None
+    committed: Amount | None = None
+    finalized_at_ms: Annotated[int, Field(ge=0)] | None = None
+    # Returned only when the list request opts in with ``include=``.
+    metadata: dict[str, Any] | None = None
+    committed_metadata: dict[str, Any] | None = None
+    evidence: ReservationEvidence | None = None
 
 
 class ReservationListResponse(BaseModel):

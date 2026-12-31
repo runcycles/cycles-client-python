@@ -392,7 +392,8 @@ class StreamReservation:
             else:
                 failure_response = response
                 error_code = None
-                error_resp = response.get_error_response()
+                # Only a 4xx can refuse a commit; anything else is retried.
+                error_resp = response.get_error_response() if response.is_client_error else None
                 if error_resp and error_resp.error_code:
                     error_code = error_resp.error_code.value
                 if response.status == 429 or error_code == "LIMIT_EXCEEDED":
@@ -923,7 +924,8 @@ class AsyncStreamReservation:
             else:
                 failure_response = response
                 error_code = None
-                error_resp = response.get_error_response()
+                # Only a 4xx can refuse a commit; anything else is retried.
+                error_resp = response.get_error_response() if response.is_client_error else None
                 if error_resp and error_resp.error_code:
                     error_code = error_resp.error_code.value
                 if response.status == 429 or error_code == "LIMIT_EXCEEDED":

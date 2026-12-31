@@ -1,5 +1,13 @@
 # Cycles Protocol v0.1.25 — Client (Python) Audit
 
+## 2026-12-31 — Response models accept every spec field (0.5.5)
+
+**Problem.** Since 0.5.1 the models reject unknown fields (`extra="forbid"`), but five of them did not declare every field in the spec: `ErrorResponse` (`trace_id`, `cycles_evidence`), `ReservationSummary`, `ReservationDetail`, `ReleaseResponse` and `DecisionResponse`. Servers send `trace_id` on every error, so `get_error_response()` returned `None`, protocol exceptions had no `request_id` or `details`, and the four commit paths treated a refused commit as unclassifiable and sent it again (#102). The retry engine reads the raw `error` field, so it normally stopped after that second attempt; if the reservation had expired by then, it tried to record the refused spend as an event. No test compared the models with the spec, and the bundled spec was 0.1.24.
+
+**Fix.** The models declare all spec fields. `ErrorResponse` ignores unknown fields and leaves `trace_id` or `cycles_evidence` empty when they are unreadable, because an unreadable error hides its code from the caller; the other models stay strict. On the first commit attempt, the commit paths still need a complete error body (`error`, `message`, `request_id`) before they drop a spend record, and now also a 4xx status; the retry engine, which is unchanged, needs only the `error` code. Exceptions keep an unknown error code as sent. `get_body_attribute` reads only JSON objects; for a string, number or array body it could raise `TypeError` in place of the protocol exception, also out of a streaming reservation. The spec copy moves to runtime 0.1.25.20.
+
+**Verification.** New contract tests compare the fields of every wire model with the spec and read full sample responses. `test_refused_commit.py` covers refused, expired, unknown-code, incomplete, redirect and non-object commit responses on all four paths. 76 of these tests fail against the 0.5.4 code. 762 tests pass, coverage 98.55% (gate 95%). Against cycles-server 0.1.25.67, a commit over a `REJECT` estimate is sent once instead of twice, and the exception has its request ID.
+
 ## 2026-12-09 — Fallback events send an explicit overage policy (0.5.4)
 
 **Problem.** `_build_event_fallback_body` omitted `overage_policy`, relying on the spec default `ALLOW_IF_AVAILABLE` ("never rejects"). cycles-protocol runtime 0.1.25.19 removed that schema default: an omitted policy now inherits the deepest budget's `commit_overage_policy`, then the tenant's `default_commit_overage_policy`. cycles-server 0.1.25.64 implements it, so against an inherited `REJECT` with insufficient funds the fallback event returned `409 BUDGET_EXCEEDED` and spend that had already happened went unrecorded.
