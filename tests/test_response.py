@@ -1,5 +1,9 @@
 """Tests for CyclesResponse."""
 
+from typing import Any
+
+import pytest
+
 from runcycles.response import CyclesResponse
 
 
@@ -44,6 +48,12 @@ class TestCyclesResponse:
     def test_get_body_attribute_missing(self) -> None:
         r = CyclesResponse.success(200, {"foo": "bar"})
         assert r.get_body_attribute("missing") is None
+
+    @pytest.mark.parametrize("body", [["error"], "error", 5])
+    def test_json_body_that_is_not_an_object(self, body: Any) -> None:
+        r = CyclesResponse.http_error(410, "Gone", body)
+        assert r.get_body_attribute("error") is None
+        assert r.get_error_response() is None
 
     def test_get_body_attribute_no_body(self) -> None:
         r = CyclesResponse.transport_error(Exception("fail"))

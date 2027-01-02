@@ -287,6 +287,33 @@ class TestBuildProtocolException:
         assert exc.details["scope"] == "tenant:acme"
         assert exc.request_id == "req-123"
 
+    def test_trace_id_does_not_hide_request_id_and_details(self) -> None:
+        response = CyclesResponse.http_error(
+            409,
+            "Conflict",
+            body={
+                "error": "BUDGET_EXCEEDED",
+                "message": "Insufficient budget",
+                "request_id": "req-123",
+                "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+                "details": {"scope": "tenant:acme"},
+            },
+        )
+        exc = _build_protocol_exception("Reserve failed", response)
+        assert exc.request_id == "req-123"
+        assert exc.details == {"scope": "tenant:acme"}
+        assert str(exc) == "Reserve failed: Insufficient budget"
+
+    @pytest.mark.parametrize("extra", [{}, {"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"}])
+    def test_unknown_error_code_keeps_its_name(self, extra: dict[str, str]) -> None:
+        response = CyclesResponse.http_error(
+            409, "Conflict", body={"error": "ADDED_LATER", "message": "m", "request_id": "r", **extra}
+        )
+        exc = _build_protocol_exception("Reserve failed", response)
+        assert exc.error_code == "ADDED_LATER"
+        assert exc.reason_code == "ADDED_LATER"
+        assert not exc.is_retryable()
+
     def test_maps_to_typed_exception(self) -> None:
 
         response = CyclesResponse.http_error(

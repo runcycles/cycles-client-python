@@ -116,7 +116,7 @@ class CyclesResponse:
         return self._is_transport_error
 
     def get_body_attribute(self, key: str) -> Any:
-        if self.body and key in self.body:
+        if isinstance(self.body, dict) and key in self.body:
             return self.body[key]
         return None
 
