@@ -1,6 +1,6 @@
 # Cycles Protocol v0.1.25 — Client (Python) Audit
 
-## 2026-12-31 — Response models accept every spec field (0.5.5)
+## 2027-01-02 — Response models accept every spec field (0.5.5)
 
 **Problem.** Since 0.5.1 the models reject unknown fields (`extra="forbid"`), but five of them did not declare every field in the spec: `ErrorResponse` (`trace_id`, `cycles_evidence`), `ReservationSummary`, `ReservationDetail`, `ReleaseResponse` and `DecisionResponse`. Servers send `trace_id` on every error, so `get_error_response()` returned `None`, protocol exceptions had no `request_id` or `details`, and the four commit paths treated a refused commit as unclassifiable and sent it again (#102). The retry engine reads the raw `error` field, so it normally stopped after that second attempt; if the reservation had expired by then, it tried to record the refused spend as an event. No test compared the models with the spec, and the bundled spec was 0.1.24.
 
